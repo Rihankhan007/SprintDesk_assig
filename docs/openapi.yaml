@@ -1,0 +1,353 @@
+openapi: 3.1.0
+
+info:
+  title: SprintDesk — consumed API surface
+  version: 1.0.0
+  description: |
+    SprintDesk is a front-end-only application. It has no backend of its own;
+    it composes two public APIs:
+
+    * **DummyJSON** — authentication (login, silent refresh, current user).
+    * **JSONPlaceholder** — sprint data (todos → tasks, users → assignees) and
+      the activity feed that is polled for notifications.
+
+    This document describes exactly the endpoints, parameters and payload
+    fields the client depends on, plus how the client behaves in response
+    (for example, what it does with a `401`). Fields returned by the upstream
+    APIs but unused by SprintDesk are omitted.
+
+servers:
+  - url: https://dummyjson.com
+    description: Authentication provider
+  - url: https://jsonplaceholder.typicode.com
+    description: Sprint and activity data
+
+tags:
+  - name: Authentication
+    description: |
+      Token handling. The access token is held in memory only; the refresh token
+      is stored in an expiring local-storage wrapper (1 day, or 30 days with
+      "Remember me").
+  - name: Board
+    description: Source data for the Kanban board, fetched once per session.
+  - name: Notifications
+    description: Polled activity feed.
+
+paths:
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Exchange credentials for an access and refresh token
+      description: |
+        Called by the login form. Sent **without** an `Authorization` header and
+        excluded from the refresh interceptor, since a failure here is a
+        credentials problem rather than an expired session.
+
+        DummyJSON authenticates on `username`. The form accepts an email and
+        reduces it to the part before `@` before sending.
+      servers:
+        - url: https://dummyjson.com
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  example: emilys
+                password:
+                  type: string
+                  format: password
+                  example: emilyspass
+                expiresInMins:
+                  type: integer
+                  description: >-
+                    Access-token lifetime. SprintDesk requests 1 minute
+                    (`VITE_ACCESS_TOKEN_MINS`) so token expiry is observable
+                    during a demo.
+                  default: 60
+                  example: 1
+            examples:
+              demoAccount:
+                summary: Public demo account
+                value:
+                  username: emilys
+                  password: emilyspass
+                  expiresInMins: 1
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                id: 1
+                username: emilys
+                email: emily.johnson@x.dummyjson.com
+                firstName: Emily
+                lastName: Johnson
+                gender: female
+                image: https://dummyjson.com/icon/emilys/128
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…
+                refreshToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…
+        '400':
+          description: |
+            Invalid credentials. Surfaced on the login form as
+            "Invalid credentials. Please check your email and password."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                message: Invalid credentials
+
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Exchange a refresh token for a new access token
+      description: |
+        Invoked in two situations:
+
+        1. **On boot** — if a non-expired refresh token exists, to rebuild the
+           session before the first route renders.
+        2. **On a `401`** — the HTTP client refreshes once, then replays the
+           original request with the new token. Concurrent `401`s share a single
+           in-flight refresh promise.
+
+        A `401`/`403` here means the refresh token is dead: the client clears all
+        credentials and redirects to `/login`. A *network* failure leaves the
+        session intact so a brief connection drop does not sign the user out.
+      servers:
+        - url: https://dummyjson.com
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+                expiresInMins:
+                  type: integer
+                  example: 1
+      responses:
+        '200':
+          description: New token pair; the refresh token is rotated in storage.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Refresh token invalid or expired — session ends.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Current user for the presented access token
+      description: |
+        Used to validate a restored session and to populate the account menu.
+        This is the request that most often triggers the silent-refresh path,
+        because it runs immediately after a reload.
+      servers:
+        - url: https://dummyjson.com
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Access token missing or expired — triggers a silent refresh and retry.
+
+  /todos:
+    get:
+      tags: [Board]
+      summary: Sprint tasks
+      description: |
+        Fetched once per session (`_limit=30`) and mapped into the board's task
+        model. The upstream record has no priority, assignee role, estimate,
+        due date or sprint, so those are derived deterministically from the todo
+        id — the same id always yields the same card, which keeps the board and
+        its analytics reproducible across reloads.
+
+        After the first fetch the Zustand store is authoritative and this
+        endpoint is not called again; a refetch would discard local edits that
+        JSONPlaceholder cannot persist.
+      servers:
+        - url: https://jsonplaceholder.typicode.com
+      parameters:
+        - name: _limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 30
+          example: 30
+      responses:
+        '200':
+          description: Todo list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Todo'
+              example:
+                - id: 1
+                  userId: 1
+                  title: delectus aut autem
+                  completed: false
+
+  /users:
+    get:
+      tags: [Board]
+      summary: Team members used as task assignees
+      description: |
+        Requested in parallel with `/todos`. `company.bs` is reused as a display
+        role, and a deterministic DiceBear URL provides the avatar since
+        JSONPlaceholder has no image field.
+      servers:
+        - url: https://jsonplaceholder.typicode.com
+      responses:
+        '200':
+          description: User list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlaceholderUser'
+
+  /posts:
+    get:
+      tags: [Notifications]
+      summary: Activity feed polled for new notifications
+      description: |
+        Polled every 15 seconds while the tab is visible; the timer is stopped
+        entirely when the tab is hidden and resumes on the next visibility
+        change. Any post id not seen before becomes an unread notification, and
+        the newest 20 are kept in persisted state.
+
+        `_start` advances by one page (5) per poll. Without it the endpoint would
+        return the same five ids forever and no notification could ever be
+        "new"; the window wraps at 100, the size of the corpus.
+      servers:
+        - url: https://jsonplaceholder.typicode.com
+      parameters:
+        - name: _limit
+          in: query
+          schema:
+            type: integer
+            default: 5
+        - name: _start
+          in: query
+          description: Rotating offset that produces a stream of unseen ids.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 99
+      responses:
+        '200':
+          description: Up to five posts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Post'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Attached automatically by the client's request interceptor to every
+        authenticated call. The token lives in a module-scoped variable and is
+        never written to storage.
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        username: { type: string, example: emilys }
+        email: { type: string, format: email }
+        firstName: { type: string }
+        lastName: { type: string }
+        gender: { type: string }
+        image: { type: string, format: uri }
+
+    LoginResponse:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            accessToken:
+              type: string
+              description: Short-lived JWT, kept in memory only.
+            refreshToken:
+              type: string
+              description: Stored in the expiring local-storage wrapper.
+            token:
+              type: string
+              description: >-
+                Legacy field name for `accessToken`. The client accepts either so
+                it keeps working across DummyJSON versions.
+
+    RefreshResponse:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        token: { type: string, description: Legacy alias for accessToken. }
+
+    Todo:
+      type: object
+      properties:
+        id: { type: integer }
+        userId: { type: integer }
+        title: { type: string }
+        completed:
+          type: boolean
+          description: '`true` places the task in the Done column at import time.'
+
+    PlaceholderUser:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        company:
+          type: object
+          properties:
+            bs: { type: string, description: Reused as the assignee's display role. }
+
+    Post:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: Notification identity — an unseen id becomes a new notification.
+        userId: { type: integer }
+        title: { type: string, description: Rendered as the notification body (truncated to 90 chars). }
+        body: { type: string }
+
+    Error:
+      type: object
+      properties:
+        message: { type: string }
