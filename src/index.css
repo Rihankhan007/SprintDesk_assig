@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root,
+  .light {
+    --color-canvas: 246 247 251;
+    --color-surface: 255 255 255;
+    --color-surface-raised: 255 255 255;
+    --color-border: 226 229 238;
+    --color-border-strong: 203 208 222;
+    --color-fg: 17 20 32;
+    --color-fg-muted: 82 90 110;
+    --color-fg-subtle: 128 136 155;
+    --color-brand-50: 238 242 255;
+    --color-brand-100: 224 231 255;
+    --color-brand-500: 99 102 241;
+    --color-brand-600: 79 70 229;
+    --color-brand-700: 67 56 202;
+    --color-success: 22 163 74;
+    --color-warning: 217 119 6;
+    --color-danger: 220 38 38;
+    --color-info: 2 132 199;
+  }
+
+  .dark {
+    --color-canvas: 12 14 21;
+    --color-surface: 21 24 34;
+    --color-surface-raised: 28 32 44;
+    --color-border: 40 45 60;
+    --color-border-strong: 57 64 82;
+    --color-fg: 237 240 247;
+    --color-fg-muted: 158 166 185;
+    --color-fg-subtle: 118 126 145;
+    --color-brand-50: 30 30 62;
+    --color-brand-100: 43 43 82;
+    --color-brand-500: 129 132 250;
+    --color-brand-600: 109 110 245;
+    --color-brand-700: 91 92 232;
+    --color-success: 52 199 108;
+    --color-warning: 245 158 11;
+    --color-danger: 248 113 113;
+    --color-info: 56 189 248;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    /* Prevents layout shift when a modal/drawer locks scroll. */
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    @apply bg-canvas text-fg antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  /* A single, consistent focus treatment for every interactive element. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-canvas;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .skip-link {
+    @apply absolute left-4 top-2 z-50 -translate-y-16 rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-transform focus-visible:translate-y-0;
+  }
+
+  /* Scrollbars inside board columns / panels. */
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--color-border-strong)) transparent;
+  }
+
+  .scroll-thin::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scroll-thin::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-border-strong;
+  }
+
+  .scroll-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}

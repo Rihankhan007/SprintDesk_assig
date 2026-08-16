@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" class="light">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#4f46e5" />
+    <meta
+      name="description"
+      content="SprintDesk — sprint management dashboard with a Kanban board, sprint analytics and real-time notifications."
+    />
+    <title>SprintDesk — Sprint Management Dashboard</title>
+    <script>
+      // Applied before first paint so a dark-theme user never sees a light flash.
+      try {
+        var stored = JSON.parse(localStorage.getItem('sprintdesk.theme') || 'null');
+        var mode = (stored && stored.state && stored.state.mode) || 'system';
+        var dark =
+          mode === 'dark' ||
+          (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.classList.toggle('light', !dark);
+      } catch (e) {
+        /* storage unavailable — fall back to the light default */
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

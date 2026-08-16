@@ -4,9 +4,12 @@ import {
   KeyboardSensor,
   PointerSensor,
   closestCorners,
+  pointerWithin,
+  rectIntersection,
   useSensor,
   useSensors,
   type Announcements,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -29,6 +32,17 @@ import { COLUMN_IDS, COLUMN_META, type ColumnId } from './types';
 function isColumnId(value: string): value is ColumnId {
   return (COLUMN_IDS as readonly string[]).includes(value);
 }
+
+
+const boardCollisionDetection: CollisionDetection = (args) => {
+  const pointerHits = pointerWithin(args);
+  if (pointerHits.length > 0) return pointerHits;
+
+  const intersections = rectIntersection(args);
+  if (intersections.length > 0) return intersections;
+
+  return closestCorners(args);
+};
 
 function BoardSkeleton() {
   return (
@@ -126,12 +140,26 @@ export default function BoardPage() {
   const handleDragOver = useCallback(
     (event: DragOverEvent) => {
       const { active, over } = event;
-      if (!over) return;
+      if (!over || active.id === over.id) return;
 
       const taskId = String(active.id);
-      const task = tasks[taskId];
-      const target = resolveTarget(String(over.id));
-      if (!task || !target || target.columnId === task.columnId) return;
+      const { tasks: latestTasks, columnOrder: latestOrder } = useBoardStore.getState();
+      const task = latestTasks[taskId];
+      if (!task) return;
+
+      const overId = String(over.id);
+      const target = isColumnId(overId)
+        ? { columnId: overId, index: undefined as number | undefined }
+        : (() => {
+            const overTask = latestTasks[overId];
+            if (!overTask) return null;
+            return {
+              columnId: overTask.columnId,
+              index: latestOrder[overTask.columnId].indexOf(overId),
+            };
+          })();
+
+      if (!target || target.columnId === task.columnId) return;
 
       moveTask({
         taskId,
@@ -140,7 +168,7 @@ export default function BoardPage() {
         dragId: dragIdRef.current ?? undefined,
       });
     },
-    [moveTask, resolveTarget, tasks],
+    [moveTask],
   );
 
   const handleDragEnd = useCallback(
@@ -252,7 +280,7 @@ export default function BoardPage() {
 
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCorners}
+            collisionDetection={boardCollisionDetection}
             accessibility={{ announcements }}
             onDragStart={handleDragStart}
             onDragOver={handleDragOver}
